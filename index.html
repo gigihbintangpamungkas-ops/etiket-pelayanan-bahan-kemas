@@ -237,6 +237,7 @@ button.danger { color: var(--danger); }
       <div class="bt1">Etiket Pelayanan Bahan Kemas</div>
       <div class="bt2" id="viewName"></div>
     </div>
+    <button type="button" id="syncBadge" class="pill" title="Status sinkronisasi antar perangkat. Ketuk untuk sinkron sekarang."></button>
     <button type="button" id="pending" class="pill" title="Buka daftar cetak pusat"></button>
   </div>
 </header>
@@ -277,6 +278,26 @@ button.danger { color: var(--danger); }
         <button type="button" data-go="pusat"><span>Daftar cetak pusat</span><span class="cnt" id="cntAll2">0</span></button>
         <button type="button" data-go="riwayat"><span>Riwayat cetak</span><span class="cnt" id="cntHist2">0</span></button>
       </div>
+      <section class="panel" style="margin-top:22px;text-align:left" aria-labelledby="h-sync">
+        <h2 id="h-sync">Sinkronisasi antar perangkat</h2>
+        <p class="hint" id="syncInfo"></p>
+        <div id="syncForm" style="margin-top:12px">
+          <div class="field">
+            <label for="syncUrl">URL Web App (Google Apps Script)</label>
+            <input id="syncUrl" type="text" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+          <div class="field">
+            <label for="syncToken">Kode rahasia</label>
+            <input id="syncToken" type="text">
+          </div>
+        </div>
+        <div class="actions" style="margin-top:8px">
+          <button type="button" class="primary" id="btnSyncSave">Simpan dan sambungkan</button>
+          <button type="button" id="btnSyncNow">Sinkron sekarang</button>
+          <button type="button" class="ghost" id="btnSyncOff">Putuskan</button>
+        </div>
+        <p class="status" id="syncStatus" role="status" aria-live="polite"></p>
+      </section>
     </div>
   </section>
 
@@ -582,6 +603,7 @@ button.danger { color: var(--danger); }
         showNotice('Data tidak bisa disimpan di browser ini (penyimpanan penuh atau diblokir). Etiket tetap bisa dicetak, tetapi riwayat tidak tersimpan.', null, true);
       }
     }
+    if (getCfg()) scheduleSync(600);
   }
   function readDrafts() {
     try {
@@ -1043,6 +1065,187 @@ button.danger { color: var(--danger); }
     reader.readAsDataURL(file);
   }
 
+  /* ===== sinkronisasi antar perangkat (Google Sheets lewat Apps Script) ===== */
+  /* Isi dua baris ini jika ingin semua perangkat otomatis tersambung tanpa mengisi form di Beranda. */
+  var SYNC_URL = '';
+  var SYNC_TOKEN = '';
+  var KEY_SYNC = 'etiket-bahan-kemas-v3-sync';
+  var KEY_CFG = 'etiket-bahan-kemas-v3-cfg';
+  var sync = { base: null, rev: -1, busy: false, again: false, timer: null, state: 'off', last: 0 };
+
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function getCfg() {
+    if (SYNC_URL) return { url: SYNC_URL, token: SYNC_TOKEN };
+    try {
+      var c = JSON.parse(localStorage.getItem(KEY_CFG) || 'null');
+      if (c && c.url) return c;
+    } catch (e) { /* diabaikan */ }
+    return null;
+  }
+  function loadSyncMeta() {
+    try {
+      var m = JSON.parse(localStorage.getItem(KEY_SYNC) || 'null');
+      if (m) { sync.base = normShared(m.base || {}); sync.rev = typeof m.rev === 'number' ? m.rev : -1; }
+    } catch (e) { /* diabaikan */ }
+    if (!sync.base) sync.base = normShared({});
+  }
+  function saveSyncMeta() {
+    try { localStorage.setItem(KEY_SYNC, JSON.stringify({ base: sync.base, rev: sync.rev })); } catch (e) { /* diabaikan */ }
+  }
+  function resetSyncMeta() {
+    sync.base = normShared({});
+    sync.rev = -1;
+    saveSyncMeta();
+  }
+  /* Gabungan 3 arah: perubahan lokal sejak sinkron terakhir (base -> local) diterapkan di atas data server. */
+  function idset(a) { var o = {}; a.forEach(function (x) { o[x.id] = 1; }); return o; }
+  function mergeList(b, l, s) {
+    var bi = idset(b), li = idset(l), si = idset(s), removed = {};
+    b.forEach(function (x) { if (!li[x.id]) removed[x.id] = 1; });
+    var out = s.filter(function (x) { return !removed[x.id]; });
+    l.forEach(function (x) { if (!bi[x.id] && !si[x.id]) out.push(x); });
+    return out;
+  }
+  function mergeState(b, l, s) {
+    var o = { queue: mergeList(b.queue, l.queue, s.queue), history: mergeList(b.history, l.history, s.history), kop: {}, size: null };
+    o.history.sort(function (x, y) { return x.ts < y.ts ? -1 : (x.ts > y.ts ? 1 : 0); });
+    ['kode', 'judul', 'logo', 'mode'].forEach(function (k) {
+      o.kop[k] = l.kop[k] !== b.kop[k] ? l.kop[k] : s.kop[k];
+    });
+    o.size = l.size !== b.size ? l.size : s.size;
+    return normShared(o);
+  }
+  function timeoutFetch(url, opt) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, 25000);
+    if (ctl) opt.signal = ctl.signal;
+    return fetch(url, opt).then(function (r) {
+      clearTimeout(t);
+      if (!r.ok) throw new Error('http');
+      return r.json();
+    }, function (e) { clearTimeout(t); throw e; });
+  }
+  function callApi(cfg, action, payload) {
+    var u = cfg.url + (cfg.url.indexOf('?') < 0 ? '?' : '&') + 'action=' + action + '&token=' + encodeURIComponent(cfg.token || '');
+    if (payload) {
+      payload.token = cfg.token || '';
+      return timeoutFetch(u, { method: 'POST', body: JSON.stringify(payload) });
+    }
+    return timeoutFetch(u, {});
+  }
+  function setSync(st) {
+    sync.state = st;
+    var cfg = getCfg();
+    var txt = { off: 'Lokal saja', busy: 'Menyinkron...', ok: 'Tersinkron', err: 'Offline, tersimpan di perangkat', token: 'Kode rahasia salah' }[st] || '';
+    var b = $('syncBadge');
+    b.textContent = txt;
+    b.hidden = !cfg && st === 'off';
+    b.className = 'pill' + (st === 'ok' ? ' has' : '');
+    var stEl = $('syncStatus');
+    var msg = txt;
+    if (st === 'ok' && sync.last) msg = 'Tersinkron pukul ' + pad(new Date(sync.last).getHours()) + ':' + pad(new Date(sync.last).getMinutes()) + '. Perangkat lain akan menerima perubahan dalam sekitar 15 detik.';
+    if (st === 'err') msg = 'Tidak bisa terhubung ke server. Data tetap aman di perangkat ini dan akan dikirim otomatis saat online.';
+    if (st === 'token') msg = 'Kode rahasia tidak cocok dengan yang ada di Apps Script.';
+    if (st === 'off') msg = 'Belum tersambung. Data hanya tersimpan di perangkat ini.';
+    stEl.textContent = msg;
+    stEl.className = 'status' + (st === 'err' || st === 'token' ? ' err' : '');
+    $('syncInfo').textContent = SYNC_URL
+      ? 'Tersambung ke server bersama sesuai pengaturan di file ini.'
+      : 'Isi sekali di tiap perangkat agar daftar cetak, riwayat, dan kop sama di semua perangkat.';
+    $('syncForm').hidden = !!SYNC_URL;
+    $('btnSyncSave').hidden = !!SYNC_URL;
+    $('btnSyncOff').hidden = !!SYNC_URL || !cfg;
+    $('btnSyncNow').hidden = !cfg;
+  }
+  function scheduleSync(ms) {
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(syncNow, ms);
+  }
+  function syncNow() {
+    var cfg = getCfg();
+    if (!cfg) { setSync('off'); return Promise.resolve(); }
+    if (sync.busy) { sync.again = true; return Promise.resolve(); }
+    sync.busy = true;
+    setSync('busy');
+    var attempts = 0;
+    function step() {
+      var local = readShared() || D;
+      var dirty = !same(local, sync.base);
+      var pre = (dirty || sync.rev < 0) ? Promise.resolve(null) : callApi(cfg, 'rev');
+      return pre.then(function (r) {
+        if (r && !r.error && r.rev === sync.rev) return 'same';
+        return callApi(cfg, 'get').then(function (g) {
+          if (g.error) throw new Error(g.error);
+          var srv = normShared(g.state || {});
+          var b = (!g.state || g.rev === 0) ? normShared({}) : sync.base;
+          var merged = mergeState(b, local, srv);
+          if (same(merged, srv)) return { rev: g.rev, merged: merged, local: local };
+          return callApi(cfg, 'push', { baseRev: g.rev, state: merged }).then(function (p) {
+            if (p.error) throw new Error(p.error);
+            if (!p.ok) {
+              if (++attempts < 4) return 'retry';
+              throw new Error('konflik');
+            }
+            return { rev: p.rev, merged: merged, local: local };
+          });
+        });
+      }).then(function (res) {
+        if (res === 'same') return null;
+        if (res === 'retry') return step();
+        sync.base = res.merged;
+        sync.rev = res.rev;
+        saveSyncMeta();
+        var cur = readShared() || D;
+        var fin = mergeState(res.local, cur, res.merged);
+        var changed = !same(fin, cur);
+        D = fin;
+        try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { /* diabaikan */ }
+        if (!same(fin, res.merged)) sync.again = true;
+        if (changed) renderAll();
+        return null;
+      });
+    }
+    return step().then(function () {
+      sync.last = Date.now();
+      setSync('ok');
+    }, function (e) {
+      setSync(e && e.message === 'token' ? 'token' : 'err');
+    }).then(function () {
+      sync.busy = false;
+      if (sync.again) { sync.again = false; scheduleSync(300); }
+    });
+  }
+  function startSync() {
+    loadSyncMeta();
+    var cfg = getCfg();
+    if (!SYNC_URL && cfg) { $('syncUrl').value = cfg.url; $('syncToken').value = cfg.token || ''; }
+    setSync(cfg ? 'busy' : 'off');
+    $('btnSyncSave').addEventListener('click', function () {
+      var u = $('syncUrl').value.trim();
+      var t = $('syncToken').value.trim();
+      if (!/^https:\/\/script\.google\.com\//.test(u)) {
+        var st = $('syncStatus');
+        st.textContent = 'URL harus diawali https://script.google.com/ (salin dari hasil Deploy Web App).';
+        st.className = 'status err';
+        return;
+      }
+      try { localStorage.setItem(KEY_CFG, JSON.stringify({ url: u, token: t })); } catch (e) { /* diabaikan */ }
+      resetSyncMeta();
+      syncNow();
+    });
+    $('btnSyncNow').addEventListener('click', syncNow);
+    $('syncBadge').addEventListener('click', function () { if (getCfg()) syncNow(); else switchView('beranda'); });
+    $('btnSyncOff').addEventListener('click', function () {
+      try { localStorage.removeItem(KEY_CFG); } catch (e) { /* diabaikan */ }
+      resetSyncMeta();
+      setSync('off');
+    });
+    setInterval(function () { if (!document.hidden && getCfg()) syncNow(); }, 15000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && getCfg()) syncNow(); });
+    window.addEventListener('online', function () { if (getCfg()) syncNow(); });
+    if (cfg) syncNow();
+  }
+
   /* ===== inisialisasi ===== */
   function init() {
     var shared = readShared();
@@ -1215,6 +1418,7 @@ button.danger { color: var(--danger); }
       if (latest) { D = latest; renderAll(); }
     });
 
+    startSync();
     var h = location.hash.replace('#', '');
     var start = VIEWS[h] ? h : 'beranda';
     switchView(start, true);
