@@ -278,7 +278,7 @@ button.danger { color: var(--danger); }
         <button type="button" data-go="pusat"><span>Daftar cetak pusat</span><span class="cnt" id="cntAll2">0</span></button>
         <button type="button" data-go="riwayat"><span>Riwayat cetak</span><span class="cnt" id="cntHist2">0</span></button>
       </div>
-      <section class="panel" style="margin-top:22px;text-align:left" aria-labelledby="h-sync">
+      <section class="panel" id="syncPanel" hidden style="margin-top:22px;text-align:left" aria-labelledby="h-sync">
         <h2 id="h-sync">Sinkronisasi antar perangkat</h2>
         <p class="hint" id="syncInfo"></p>
         <div id="syncForm" style="margin-top:12px">
@@ -1067,8 +1067,8 @@ button.danger { color: var(--danger); }
 
   /* ===== sinkronisasi antar perangkat (Google Sheets lewat Apps Script) ===== */
   /* Isi dua baris ini jika ingin semua perangkat otomatis tersambung tanpa mengisi form di Beranda. */
-  var SYNC_URL = '';
-  var SYNC_TOKEN = '';
+  var SYNC_URL = 'https://script.google.com/macros/s/AKfycbzygpuzYD6MNAqggqY9H25oI-w0heheVEai4tfQUG2wOCn4EXUc23INmMJS9PuR-vfUCQ/exec';
+  var SYNC_TOKEN = 'Gbkkemasblok8kic';
   var KEY_SYNC = 'etiket-bahan-kemas-v3-sync';
   var KEY_CFG = 'etiket-bahan-kemas-v3-cfg';
   var sync = { base: null, rev: -1, busy: false, again: false, timer: null, state: 'off', last: 0 };
@@ -1121,9 +1121,11 @@ button.danger { color: var(--danger); }
     if (ctl) opt.signal = ctl.signal;
     return fetch(url, opt).then(function (r) {
       clearTimeout(t);
-      if (!r.ok) throw new Error('http');
-      return r.json();
-    }, function (e) { clearTimeout(t); throw e; });
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.text().then(function (txt) {
+        try { return JSON.parse(txt); } catch (e) { throw new Error('bukan-json'); }
+      });
+    }, function (e) { clearTimeout(t); throw new Error(e && e.name === 'AbortError' ? 'waktu-habis' : 'jaringan'); });
   }
   function callApi(cfg, action, payload) {
     var u = cfg.url + (cfg.url.indexOf('?') < 0 ? '?' : '&') + 'action=' + action + '&token=' + encodeURIComponent(cfg.token || '');
@@ -1144,7 +1146,14 @@ button.danger { color: var(--danger); }
     var stEl = $('syncStatus');
     var msg = txt;
     if (st === 'ok' && sync.last) msg = 'Tersinkron pukul ' + pad(new Date(sync.last).getHours()) + ':' + pad(new Date(sync.last).getMinutes()) + '. Perangkat lain akan menerima perubahan dalam sekitar 15 detik.';
-    if (st === 'err') msg = 'Tidak bisa terhubung ke server. Data tetap aman di perangkat ini dan akan dikirim otomatis saat online.';
+    if (st === 'err') {
+      var em = sync.errMsg || '';
+      var why = em === 'bukan-json' ? 'Server membalas halaman biasa, bukan data. Biasanya akses Deployment belum "Siapa saja" (bukan "Siapa saja yang memiliki Akun Google"), atau script error. Periksa juga bahwa URL berakhiran /exec.' :
+        em === 'jaringan' ? 'Koneksi diblokir atau internet putus. Jika internet normal, periksa akses Deployment harus "Siapa saja".' :
+        em === 'waktu-habis' ? 'Server terlalu lama membalas. Coba lagi.' :
+        'Kode kesalahan: ' + em + '.';
+      msg = 'Tidak bisa terhubung ke server. ' + why + ' Data tetap aman di perangkat ini dan akan dikirim otomatis saat online.';
+    }
     if (st === 'token') msg = 'Kode rahasia tidak cocok dengan yang ada di Apps Script.';
     if (st === 'off') msg = 'Belum tersambung. Data hanya tersimpan di perangkat ini.';
     stEl.textContent = msg;
@@ -1209,6 +1218,7 @@ button.danger { color: var(--danger); }
       sync.last = Date.now();
       setSync('ok');
     }, function (e) {
+      sync.errMsg = e && e.message || '';
       setSync(e && e.message === 'token' ? 'token' : 'err');
     }).then(function () {
       sync.busy = false;
@@ -1216,6 +1226,7 @@ button.danger { color: var(--danger); }
     });
   }
   function startSync() {
+    $('syncPanel').hidden = location.hash !== '#sinkron';
     loadSyncMeta();
     var cfg = getCfg();
     if (!SYNC_URL && cfg) { $('syncUrl').value = cfg.url; $('syncToken').value = cfg.token || ''; }
