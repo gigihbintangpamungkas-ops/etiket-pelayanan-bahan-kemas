@@ -205,6 +205,13 @@ button.danger { color: var(--danger); }
 .pg[data-size="s92"] { grid-template-columns: repeat(2, 96mm); grid-auto-rows: 92mm; }
 .pg[data-size="s68"] { grid-template-columns: repeat(2, 96mm); grid-auto-rows: 68mm; }
 .pg[data-size="a6"] { grid-template-columns: 148mm; grid-auto-rows: 105mm; }
+.label[data-size="custom"] .logo img { max-width: calc(var(--lw) * 0.375); }
+.cust { display: none; margin: -4px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.cust.on { display: block; }
+.cust .crow { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.cust .crow .field { margin: 0; width: 120px; }
+.cust .cinfo { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
+.cust .cinfo.warn { color: var(--warn-line); }
 #printArea { display: none; }
 @media print {
   @page { size: A4; margin: 8mm; }
@@ -233,7 +240,7 @@ button.danger { color: var(--danger); }
 <header class="bar">
   <div class="bar-in">
     <button type="button" id="btnMenu" class="burger" aria-label="Buka menu" aria-expanded="false" aria-controls="drawer"><span></span><span></span><span></span></button>
-    <div class="bt">
+    <div class="bt" id="btnHome" role="button" tabindex="0" title="Kembali ke Beranda" style="cursor:pointer">
       <div class="bt1">Etiket Pelayanan Bahan Kemas</div>
       <div class="bt2" id="viewName"></div>
     </div>
@@ -321,31 +328,27 @@ button.danger { color: var(--danger); }
               <input id="batch" type="text" required>
             </div>
             <div class="field">
+              <label for="item">Item number</label>
+              <input id="item" type="text" required list="itemList" autocomplete="off">
+              <datalist id="itemList"></datalist>
+              <div class="hint" id="itemHint" style="margin-top:4px" aria-live="polite"></div>
+            </div>
+            <div class="field">
               <label for="bahan">Nama BK (bahan kemas)</label>
               <input id="bahan" type="text" required>
             </div>
-            <div class="grid2">
-              <div class="field">
-                <label for="item">Item number</label>
-                <input id="item" type="text" required>
-              </div>
-              <div class="field">
-                <label for="lot">No. LOT BK</label>
-                <input id="lot" type="text" required>
-              </div>
+            <div class="field">
+              <label for="lot">No. LOT BK</label>
+              <input id="lot" type="text" required>
             </div>
-            <div class="grid3">
+            <div class="grid2">
               <div class="field">
                 <label for="jumlah">Jumlah</label>
                 <input id="jumlah" type="number" inputmode="decimal" min="0" step="any" required>
               </div>
               <div class="field">
-                <label for="koli">Koli</label>
-                <input id="koli" type="text" inputmode="numeric">
-              </div>
-              <div class="field">
-                <label for="eceran">Eceran</label>
-                <input id="eceran" type="text" inputmode="numeric">
+                <label for="rincian">Rincian</label>
+                <input id="rincian" type="text" placeholder="contoh: 5 koli + 200 eceran">
               </div>
             </div>
             <div class="grid2">
@@ -381,7 +384,7 @@ button.danger { color: var(--danger); }
                 </div>
               </div>
             </div>
-            <p class="hint">Isian awal di GBK 8A adalah contoh. Ganti dengan data yang sebenarnya. Tekan Enter untuk pindah ke kolom berikutnya. Enter di kolom terakhir menambahkan etiket ke daftar cetak. Jumlah, Koli, Eceran, dan Satuan harus terisi agar bisa masuk daftar cetak; kolom yang kosong tampil sebagai tanda - di etiket. Ketik - jika kolom tidak dipakai.</p>
+            <p class="hint">Isian awal di GBK 8A adalah contoh. Ganti dengan data yang sebenarnya. Tekan Enter untuk pindah ke kolom berikutnya. Enter di kolom terakhir menambahkan etiket ke daftar cetak. Jumlah, Rincian, dan Satuan harus terisi agar bisa masuk daftar cetak; kolom yang kosong tampil sebagai tanda - di etiket. Ketik - jika kolom tidak dipakai.</p>
             <div class="actions">
               <button type="button" class="primary" id="btnPrint">Cetak etiket</button>
               <button type="button" id="btnAdd">Tambah ke daftar cetak</button>
@@ -420,6 +423,20 @@ button.danger { color: var(--danger); }
             <label><input type="radio" name="size" value="s92" checked><span>96 × 92 mm, 6 per A4</span></label>
             <label><input type="radio" name="size" value="s68"><span>96 × 68 mm, 8 per A4, ringkas</span></label>
             <label><input type="radio" name="size" value="a6"><span>148 × 105 mm, 2 per A4</span></label>
+            <label><input type="radio" name="size" value="custom"><span>Ukuran sendiri</span></label>
+          </div>
+          <div class="cust" id="custBox">
+            <div class="crow">
+              <div class="field">
+                <label for="custW">Lebar (mm)</label>
+                <input id="custW" type="number" inputmode="decimal" min="30" max="194" step="any">
+              </div>
+              <div class="field">
+                <label for="custH">Tinggi (mm)</label>
+                <input id="custH" type="number" inputmode="decimal" min="30" max="280" step="any">
+              </div>
+            </div>
+            <p class="cinfo" id="custInfo"></p>
           </div>
           <div class="paper" id="preview"></div>
           <p class="hint" style="margin-top:12px">Pada jendela cetak browser pilih kertas A4, skala 100%, dan matikan header serta footer. Garis tepi etiket berfungsi sebagai garis potong.</p>
@@ -506,14 +523,46 @@ button.danger { color: var(--danger); }
     { key: 'gbk-8d', name: 'GBK 8D' }
   ];
   var VIEWS = { 'beranda': 'Beranda', 'gbk-8a': 'GBK 8A', 'gbk-8b': 'GBK 8B', 'gbk-8d': 'GBK 8D', 'pusat': 'Daftar cetak pusat', 'riwayat': 'Riwayat cetak' };
-  var IDS = ['produk', 'batch', 'bahan', 'item', 'lot', 'jumlah', 'koli', 'eceran', 'satuan', 'salinan', 'tglPetugas', 'tglPengawas'];
-  var REQUIRED = { produk: 'Nama produk', batch: 'No. batch', bahan: 'Nama BK', item: 'Item number', lot: 'No. LOT BK', jumlah: 'Jumlah' };
-  var STRICT = { produk: 'Nama produk', batch: 'No. batch', bahan: 'Nama BK', item: 'Item number', lot: 'No. LOT BK', jumlah: 'Jumlah', koli: 'Koli', eceran: 'Eceran', satuan: 'Satuan' };
-  var PER_PAGE = { s92: 6, s68: 8, a6: 2 };
+  var IDS = ['produk', 'batch', 'item', 'bahan', 'lot', 'jumlah', 'rincian', 'satuan', 'salinan', 'tglPetugas', 'tglPengawas'];
+  var REQUIRED = { produk: 'Nama produk', batch: 'No. batch', item: 'Item number', bahan: 'Nama BK', lot: 'No. LOT BK', jumlah: 'Jumlah' };
+  var STRICT = { produk: 'Nama produk', batch: 'No. batch', item: 'Item number', bahan: 'Nama BK', lot: 'No. LOT BK', jumlah: 'Jumlah', rincian: 'Rincian', satuan: 'Satuan' };
+  var PER_PAGE = { s92: 6, s68: 8, a6: 2, custom: 0 };
+  var PAGE_W = 194, PAGE_H = 280;
+  var CUST_DEF = { w: 90, h: 60 };
+  function clampMm(v, lo, hi, def) {
+    var n = parseFloat(String(v).replace(',', '.'));
+    if (!isFinite(n)) return def;
+    n = Math.min(hi, Math.max(lo, n));
+    return Math.round(n * 10) / 10;
+  }
+  function normCustom(c) {
+    c = c || {};
+    return { w: clampMm(c.w, 30, PAGE_W, CUST_DEF.w), h: clampMm(c.h, 30, PAGE_H, CUST_DEF.h) };
+  }
+  function grid() {
+    if (D.size !== 'custom') return null;
+    return { cols: Math.max(1, Math.floor(PAGE_W / D.custom.w + 1e-9)), rows: Math.max(1, Math.floor(PAGE_H / D.custom.h + 1e-9)) };
+  }
+  function perPage(size) {
+    if (size === 'custom') { var g = grid(); return g.cols * g.rows; }
+    return PER_PAGE[size];
+  }
+  function sizeName(size) {
+    return size === 'custom' ? D.custom.w + ' × ' + D.custom.h + ' mm (ukuran sendiri)' : SIZE_NAME[size];
+  }
+  function labelStyle() {
+    if (D.size !== 'custom') return '';
+    var w = D.custom.w, h = D.custom.h;
+    var k = Math.min(w / 96, h / 92);
+    var fs = Math.max(5.5, Math.min(16, 9.5 * k));
+    var hh = Math.max(7, 12 * h / 92);
+    var sh = Math.max(9, 20 * h / 92);
+    return ' style="--lw:' + w + 'mm;--lh:' + h + 'mm;--fs:' + fs.toFixed(2) + 'pt;--hh:' + hh.toFixed(2) + 'mm;--sh:' + sh.toFixed(2) + 'mm"';
+  }
   var SIZE_NAME = { s92: '96 × 92 mm', s68: '96 × 68 mm', a6: '148 × 105 mm' };
   var BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-  var D = { queue: [], history: [], kop: { kode: DEF_KODE, judul: DEF_JUDUL, logo: '', mode: 'default' }, size: 's92' };
+  var D = { queue: [], history: [], kop: { kode: DEF_KODE, judul: DEF_JUDUL, logo: '', mode: 'default' }, size: 's92', custom: { w: 90, h: 60 } };
   var drafts = {};
   var view = null;
   var printed = false;
@@ -566,9 +615,26 @@ button.danger { color: var(--danger); }
     for (var i = 0; i < GBK.length; i++) if (GBK[i].name === name) return GBK[i].key;
     return GBK[0].key;
   }
+  /* data lama: gabungkan Koli dan Eceran menjadi satu kolom Rincian */
+  function legacyRincian(src) {
+    var kl = String(src.koli == null ? '' : src.koli).trim();
+    var ec = String(src.eceran == null ? '' : src.eceran).trim();
+    var parts = [];
+    if (kl && kl !== '-') parts.push(kl + ' koli');
+    if (ec && ec !== '-') parts.push(ec + ' eceran');
+    return parts.join(' + ');
+  }
+  function upgradeRec(r) {
+    if (r && typeof r === 'object' && !String(r.rincian == null ? '' : r.rincian).trim()) {
+      var lr = legacyRincian(r) || (('koli' in r || 'eceran' in r) ? '-' : '');
+      if (lr) { r = JSON.parse(JSON.stringify(r)); r.rincian = lr; }
+    }
+    return r;
+  }
   function pickFields(src) {
     var o = {};
     IDS.forEach(function (k) { o[k] = src[k] == null ? '' : src[k]; });
+    if (!String(o.rincian).trim()) o.rincian = legacyRincian(src);
     return o;
   }
 
@@ -577,15 +643,16 @@ button.danger { color: var(--danger); }
     var kop = o.kop || {};
     var sl = kop.logo || '';
     return {
-      queue: Array.isArray(o.queue) ? o.queue : [],
-      history: Array.isArray(o.history) ? o.history : [],
+      queue: Array.isArray(o.queue) ? o.queue.map(upgradeRec) : [],
+      history: Array.isArray(o.history) ? o.history.map(upgradeRec) : [],
       kop: {
         kode: kop.kode != null ? kop.kode : DEF_KODE,
         judul: kop.judul != null ? kop.judul : DEF_JUDUL,
         logo: sl,
         mode: kop.mode || (sl ? 'custom' : 'default')
       },
-      size: PER_PAGE[o.size] ? o.size : 's92'
+      size: (o.size === 'custom' || PER_PAGE[o.size]) ? o.size : 's92',
+      custom: normCustom(o.custom)
     };
   }
   function readShared() {
@@ -645,10 +712,10 @@ button.danger { color: var(--danger); }
     } catch (e) { return null; }
   }
   function sampleDraft() {
-    return { produk: 'Paracetamol Tablet 500 mg', batch: 'PCT-26-0112', bahan: 'Aluminium Foil Strip 500 mg', item: 'PM-ALF-0012', lot: 'LOT-2611-045', jumlah: '12500', koli: '5', eceran: '200', satuan: 'lembar', salinan: '1', tglPetugas: todayISO(), tglPengawas: todayISO() };
+    return { produk: 'Paracetamol Tablet 500 mg', batch: 'PCT-26-0112', bahan: 'Aluminium Foil Strip 500 mg', item: 'PM-ALF-0012', lot: 'LOT-2611-045', jumlah: '12500', rincian: '5 koli + 200 eceran', satuan: 'lembar', salinan: '1', tglPetugas: todayISO(), tglPengawas: todayISO() };
   }
   function blankDraft() {
-    return { produk: '', batch: '', bahan: '', item: '', lot: '', jumlah: '', koli: '', eceran: '', satuan: '', salinan: '1', tglPetugas: todayISO(), tglPengawas: todayISO() };
+    return { produk: '', batch: '', bahan: '', item: '', lot: '', jumlah: '', rincian: '', satuan: '', salinan: '1', tglPetugas: todayISO(), tglPengawas: todayISO() };
   }
 
   /* ===== formulir ===== */
@@ -659,6 +726,40 @@ button.danger { color: var(--danger); }
   }
   function writeForm(d) {
     IDS.forEach(function (id) { $(id).value = d && d[id] != null ? d[id] : ''; });
+  }
+  function itemMap() {
+    var m = {};
+    var list = D.history.slice().sort(function (x, y) { return x.ts < y.ts ? -1 : (x.ts > y.ts ? 1 : 0); }).concat(D.queue);
+    list.forEach(function (r) {
+      var it = String(r.item == null ? '' : r.item).trim();
+      var bk = String(r.bahan == null ? '' : r.bahan).trim();
+      if (it && it !== '-' && bk) m[it.toLowerCase()] = { item: it, bahan: bk };
+    });
+    return m;
+  }
+  function renderItemList() {
+    var m = itemMap();
+    var dl = $('itemList');
+    var keys = Object.keys(m).sort();
+    var sig = keys.map(function (k) { return k + '|' + m[k].bahan; }).join('\n');
+    if (dl.getAttribute('data-sig') === sig) return;
+    dl.setAttribute('data-sig', sig);
+    dl.innerHTML = keys.map(function (k) {
+      return '<option value="' + esc(m[k].item) + '">' + esc(m[k].bahan) + '</option>';
+    }).join('');
+  }
+  function autoBahan() {
+    var v = $('item').value.trim().toLowerCase();
+    var hint = $('itemHint');
+    if (!v) { hint.textContent = ''; return; }
+    var hit = itemMap()[v];
+    if (hit) {
+      $('bahan').value = hit.bahan;
+      $('bahan').setAttribute('aria-invalid', 'false');
+      hint.textContent = 'Nama BK terisi otomatis dari riwayat cetak.';
+    } else {
+      hint.textContent = 'Item number baru. Isi Nama BK, otomatis tersimpan untuk berikutnya setelah dicetak atau masuk daftar cetak.';
+    }
   }
   function syncDraft() {
     if (isGbk(view)) {
@@ -703,7 +804,7 @@ button.danger { color: var(--danger); }
     var ls = logoSrc();
     var logo = ls ? '<img src="' + ls + '" alt="Logo">' : '<span class="ph">LOGO</span>';
     return '' +
-      '<div class="label" data-size="' + D.size + '">' +
+      '<div class="label" data-size="' + D.size + '"' + labelStyle() + '>' +
         '<div class="lb-head">' +
           '<div class="ht"><div>' + esc(D.kop.kode) + '</div><div>' + esc(D.kop.judul) + '</div></div>' +
           '<div class="logo">' + logo + '</div>' +
@@ -715,7 +816,7 @@ button.danger { color: var(--danger); }
           row('Item Number', val(d.item)) +
           row('No. Lot BK', val(d.lot)) +
           row('Jumlah', jumlah) +
-          row2('Koli', dash(d.koli), 'Eceran', dash(d.eceran)) +
+          row('Rincian', dash(d.rincian)) +
           row('Satuan', dash(d.satuan)) +
         '</div>' +
         '<div class="lb-sign">' +
@@ -736,6 +837,18 @@ button.danger { color: var(--danger); }
     $('logoHint').textContent = k.mode === 'none' ? 'Etiket dicetak tanpa logo.' : (k.mode === 'custom' && k.logo ? 'Memakai logo yang Anda unggah.' : 'Memakai logo Phapros bawaan.');
     var radio = document.querySelector('input[name="size"][value="' + D.size + '"]');
     if (radio) radio.checked = true;
+    var cb = $('custBox');
+    cb.className = 'cust' + (D.size === 'custom' ? ' on' : '');
+    if (document.activeElement !== $('custW')) $('custW').value = D.custom.w;
+    if (document.activeElement !== $('custH')) $('custH').value = D.custom.h;
+    var g = grid();
+    var ci = $('custInfo');
+    if (g) {
+      ci.textContent = g.cols * g.rows + ' etiket per A4 (' + g.cols + ' kolom × ' + g.rows + ' baris). Lebar 30 sampai 194 mm, tinggi 30 sampai 280 mm.';
+      var waste = (PAGE_W - g.cols * D.custom.w) > 20 || (PAGE_H - g.rows * D.custom.h) > 30;
+      ci.className = 'cinfo' + (waste ? ' warn' : '');
+      if (waste) ci.textContent += ' Ada sisa ruang kertas yang cukup besar.';
+    }
   }
   function renderNav() {
     var total = labelsOf(D.queue);
@@ -777,7 +890,7 @@ button.danger { color: var(--danger); }
       li.innerHTML =
         '<div><div class="t">' + esc(it.produk) + ' / ' + esc(it.bahan) + '</div>' +
         '<div class="m">Batch ' + esc(it.batch) + ', LOT ' + esc(it.lot) + ', ' + esc(fmtQty(it.jumlah)) + ' ' + esc(it.satuan || '') +
-        (it.koli ? ', koli ' + esc(it.koli) : '') + (it.eceran ? ', eceran ' + esc(it.eceran) : '') + ', ' + copies(it) + ' etiket</div></div>' +
+        (it.rincian ? ', ' + esc(it.rincian) : '') + ', ' + copies(it) + ' etiket</div></div>' +
         '<div class="btns"><button type="button" class="small" data-act="edit" data-id="' + esc(it.id) + '">Ubah</button>' +
         '<button type="button" class="small" data-act="del" data-id="' + esc(it.id) + '">Hapus</button></div>';
       ul.appendChild(li);
@@ -785,14 +898,14 @@ button.danger { color: var(--danger); }
     var total = labelsOf(items);
     $('queueEmpty').hidden = items.length > 0;
     $('sum').hidden = items.length === 0;
-    $('sumText').textContent = total + ' etiket, sekitar ' + Math.ceil(total / PER_PAGE[D.size]) + ' halaman A4';
+    $('sumText').textContent = total + ' etiket, sekitar ' + Math.ceil(total / perPage(D.size)) + ' halaman A4';
     var all = labelsOf(D.queue);
     var others = all - total;
     $('allText').textContent = 'Seluruh GBK: ' + all + ' etiket menunggu' + (others ? ' (' + others + ' dari GBK lain).' : '.');
   }
   function renderPusat() {
     if (view !== 'pusat') return;
-    $('pSize').textContent = SIZE_NAME[D.size];
+    $('pSize').textContent = sizeName(D.size);
     var total = labelsOf(D.queue);
     var btn = $('btnPrintAll');
     btn.textContent = 'Cetak semua (' + total + ' etiket)';
@@ -841,7 +954,7 @@ button.danger { color: var(--danger); }
         '<div><div class="hm">' + esc(fmtStamp(h.ts)) + ' · ' + esc(h.gbk) + ' · ' + copies(h) + ' etiket</div>' +
         '<div class="t">' + esc(h.produk) + ' · Batch ' + esc(h.batch) + '</div>' +
         '<div class="m">BK: ' + esc(h.bahan) + ' · Item: ' + esc(h.item) + ' · LOT: ' + esc(h.lot) + '</div>' +
-        '<div class="m">Jumlah ' + esc(qty) + ' ' + esc(h.satuan || '-') + ' · Koli ' + esc(h.koli || '-') + ' · Eceran ' + esc(h.eceran || '-') + '</div>' +
+        '<div class="m">Jumlah ' + esc(qty) + ' ' + esc(h.satuan || '-') + ' · Rincian ' + esc(h.rincian || '-') + '</div>' +
         '<div class="m">Paraf/Tgl petugas ' + esc(fmtShort(h.tglPetugas) || '-') + ' · pengawas ' + esc(fmtShort(h.tglPengawas) || '-') + '</div></div>' +
         '<div class="btns"><button type="button" class="small" data-act="load" data-id="' + esc(h.id) + '">Muat ke form</button></div>';
       ul.appendChild(li);
@@ -850,6 +963,7 @@ button.danger { color: var(--danger); }
   function renderAll() {
     renderNav();
     syncControls();
+    renderItemList();
     renderPreview();
     renderQueueGbk();
     renderPusat();
@@ -906,7 +1020,7 @@ button.danger { color: var(--danger); }
     var d = readForm();
     var m = missing(d, true);
     if (m.length) {
-      say('Belum bisa ditambahkan ke daftar cetak. Lengkapi dulu: ' + m.map(function (id) { return STRICT[id]; }).join(', ') + '. Jika Koli, Eceran, atau Satuan tidak dipakai, ketik tanda -.', true);
+      say('Belum bisa ditambahkan ke daftar cetak. Lengkapi dulu: ' + m.map(function (id) { return STRICT[id]; }).join(', ') + '. Jika Rincian atau Satuan tidak dipakai, ketik tanda -.', true);
       $(m[0]).focus();
       return false;
     }
@@ -965,10 +1079,12 @@ button.danger { color: var(--danger); }
       var lb = labelHTML(it);
       for (var i = 0; i < copies(it); i++) all.push(lb);
     });
-    var per = PER_PAGE[D.size];
+    var per = perPage(D.size);
+    var gg = grid();
+    var pgStyle = gg ? ' style="grid-template-columns:repeat(' + gg.cols + ',' + D.custom.w + 'mm);grid-auto-rows:' + D.custom.h + 'mm"' : '';
     var html = '';
     for (var p = 0; p < all.length; p += per) {
-      html += '<div class="pg" data-size="' + D.size + '">' + all.slice(p, p + per).join('') + '</div>';
+      html += '<div class="pg" data-size="' + D.size + '"' + pgStyle + '>' + all.slice(p, p + per).join('') + '</div>';
     }
     $('printArea').innerHTML = html;
 
@@ -979,6 +1095,7 @@ button.danger { color: var(--danger); }
       r.ts = now;
       r.gbk = it.gbk;
       r.size = D.size;
+      r.sizeName = sizeName(D.size);
       return r;
     });
     var fromQueue = items.filter(function (it) { return !!it.id; });
@@ -1021,12 +1138,12 @@ button.danger { color: var(--danger); }
   }
   function downloadCsv() {
     var list = filteredHistory();
-    var head = ['Waktu cetak', 'GBK', 'Nama produk', 'No. batch', 'Nama BK', 'Item number', 'No. LOT BK', 'Jumlah', 'Koli', 'Eceran', 'Satuan', 'Jumlah etiket', 'Tgl paraf petugas', 'Tgl paraf pengawas', 'Ukuran etiket'];
+    var head = ['Waktu cetak', 'GBK', 'Nama produk', 'No. batch', 'Nama BK', 'Item number', 'No. LOT BK', 'Jumlah', 'Rincian', 'Satuan', 'Jumlah etiket', 'Tgl paraf petugas', 'Tgl paraf pengawas', 'Ukuran etiket'];
     var lines = ['sep=;', head.map(csvCell).join(';')];
     list.forEach(function (h) {
       lines.push([
-        fmtStamp(h.ts), h.gbk, h.produk, h.batch, h.bahan, h.item, h.lot, h.jumlah, h.koli, h.eceran, h.satuan,
-        copies(h), fmtShort(h.tglPetugas), fmtShort(h.tglPengawas), SIZE_NAME[h.size] || ''
+        fmtStamp(h.ts), h.gbk, h.produk, h.batch, h.bahan, h.item, h.lot, h.jumlah, h.rincian, h.satuan,
+        copies(h), fmtShort(h.tglPetugas), fmtShort(h.tglPengawas), (h.size === 'custom' ? (h.sizeName || 'Ukuran sendiri') : (SIZE_NAME[h.size] || ''))
       ].map(csvCell).join(';'));
     });
     var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -1113,6 +1230,7 @@ button.danger { color: var(--danger); }
       o.kop[k] = l.kop[k] !== b.kop[k] ? l.kop[k] : s.kop[k];
     });
     o.size = l.size !== b.size ? l.size : s.size;
+    o.custom = !same(l.custom, b.custom) ? l.custom : s.custom;
     return normShared(o);
   }
   function timeoutFetch(url, opt) {
@@ -1279,6 +1397,7 @@ button.danger { color: var(--danger); }
       el.setAttribute('enterkeyhint', last ? 'done' : 'next');
       el.addEventListener('input', function () {
         el.setAttribute('aria-invalid', 'false');
+        if (id === 'item') autoBahan();
         syncDraft();
         renderPreview();
       });
@@ -1356,6 +1475,13 @@ button.danger { color: var(--danger); }
     document.querySelectorAll('input[name="size"]').forEach(function (r) {
       r.addEventListener('change', function () { mutate(function () { D.size = r.value; }); });
     });
+    ['custW', 'custH'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        mutate(function () { D.custom = normCustom({ w: $('custW').value, h: $('custH').value }); });
+        $('custW').value = D.custom.w;
+        $('custH').value = D.custom.h;
+      });
+    });
     $('logoFile').addEventListener('change', function (e) { loadLogo(e.target.files && e.target.files[0]); });
     $('btnLogoDefault').addEventListener('click', function () {
       $('logoFile').value = '';
@@ -1413,6 +1539,10 @@ button.danger { color: var(--danger); }
       b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
     });
     $('pending').addEventListener('click', function () { switchView('pusat'); });
+    $('btnHome').addEventListener('click', function () { switchView('beranda'); });
+    $('btnHome').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchView('beranda'); }
+    });
     document.querySelectorAll('[data-go]').forEach(function (b) {
       b.addEventListener('click', function () { switchView(b.getAttribute('data-go')); });
     });
